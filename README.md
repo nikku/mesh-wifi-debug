@@ -48,13 +48,9 @@ Generates a machine readable record:
 
 ## How it works
 
-  1. Pre‑flight: verify required binaries (iw, nmcli, ping, awk, jq, etc.).
-  2. Determine the mesh SSID via the active Wi‑Fi connection (nmcli).
-  3. Scan the radio environment (iw) and keep only APs broadcasting that SSID.
-  4. Record RSSI and Tx‑rate for the associated AP and each neighbouring mesh AP.
-  5. Resolve the default gateway and ping it to obtain packet‑loss and latency.
-  6. Write a JSON report named after the label.
-  7. Exit codes: 0 = success, 2 = warnings only, 1 = fatal error.
-
-```
-
+1. Determine the mesh SSID via the active Wi‑Fi connection (nmcli).
+2. Scan the radio environment (nmcli) and keep only APs broadcasting that SSID.
+3. Record RSSI and Tx‑rate for the associated AP and each neighbouring mesh AP.
+4. Resolve the default gateway and ping it to obtain packet‑loss and latency.
+5. Assemble a JSON report named after the label.
+6. Exit codes: 0 = success, 2 = warnings only, 1 = fatal error.
