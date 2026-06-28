@@ -51,7 +51,7 @@ Generates a machine readable record:
   3. Scan the radio environment (iw) and keep only APs broadcasting that SSID.
   4. Record RSSI and Tx‑rate for the associated AP and each neighbouring mesh AP.
   5. Resolve the default gateway and ping it to obtain packet‑loss and latency.
-  6. Assemble a JSON report and a human‑readable log file, both named after the label.
+  6. Write a JSON report named after the label.
   7. Exit codes: 0 = success, 2 = warnings only, 1 = fatal error.
 
 ```

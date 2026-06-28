@@ -8,7 +8,7 @@ set -euo pipefail
 OUT_DIR="."
 DETECT_ROLE=false
 LABEL=""
-REQ_TOOLS=("iw" "nmcli" "ping" "awk" "jq" "date" "ip")
+REQ_TOOLS=("nmcli" "ping" "awk" "jq" "date" "ip")
 SEVERITY_WARN=0
 SEVERITY_ERR=1
 
@@ -19,7 +19,6 @@ log() {
     local ts
     ts=$(date +"%Y-%m-%d %H:%M:%S")
     printf "[%s] %-5s %s\n" "$ts" "$level" "$msg"
-    echo "[$ts] $level $msg" >>"$LOGFILE"
 }
 
 die() {
@@ -52,7 +51,7 @@ Usage: mesh-wifi-debug.sh [OPTIONS]
 
 Options:
   --label <name>        Label identifying the measurement location (required).
-  --out-dir <path>      Directory for .log and .json files (default: ./).
+  --out-dir <path>      Directory for .json files (default: ./).
   --detect-role         Enable heuristic detection of mesh node role (root/repeater).
   -h, --help            Show this help message and exit.
 
@@ -62,7 +61,7 @@ How it works:
   3. Scan the radio environment (iw) and keep only APs broadcasting that SSID.
   4. Record RSSI and Tx‑rate for the associated AP and each neighbouring mesh AP.
   5. Resolve the default gateway and ping it to obtain packet‑loss and latency.
-  6. Assemble a JSON report and a human‑readable log file, both named after the label.
+  6. Assemble a JSON report named after the label.
   7. Exit codes: 0 = success, 2 = warnings only, 1 = fatal error.
 
 Example:
@@ -100,7 +99,6 @@ done
 # Normalise output directory
 mkdir -p "$OUT_DIR" || die "Cannot create output directory $OUT_DIR"
 
-LOGFILE="${OUT_DIR}/${LABEL}.log"
 JSONFILE="${OUT_DIR}/${LABEL}.json"
 
 # Reset warning flag
