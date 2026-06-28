@@ -56,9 +56,9 @@ Options:
   -h, --help            Show this help message and exit.
 
 How it works:
-  1. Pre‑flight: verify required binaries (iw, nmcli, ping, awk, jq, etc.).
+  1. Pre‑flight: verify required binaries (nmcli, ping, awk, jq, etc.).
   2. Determine the mesh SSID via the active Wi‑Fi connection (nmcli).
-  3. Scan the radio environment (iw) and keep only APs broadcasting that SSID.
+  3. Scan the radio environment (nmcli) and keep only APs broadcasting that SSID.
   4. Record RSSI and Tx‑rate for the associated AP and each neighbouring mesh AP.
   5. Resolve the default gateway and ping it to obtain packet‑loss and latency.
   6. Assemble a JSON report named after the label.
@@ -113,42 +113,32 @@ IFACE=$(nmcli -t -f DEVICE,TYPE device status | awk -F: '$2=="wifi"{print $1; ex
 [[ -z "$IFACE" ]] && die "No Wi‑Fi interface detected"
 
 # 7.2 Current connection details (R7)
-CURRENT=$(nmcli -t -f ACTIVE,SSID,BSSID,CHAN,RATE device wifi list \
-          | grep "^yes" | head -n1)
-IFS=':' read -r _ CUR_SSID CUR_BSSID _ CUR_RATE <<<"$CURRENT"
+# -e no disables backslash-escaping so colons in values are literal
+# Fields: ACTIVE:SSID:xx:xx:xx:xx:xx:xx(BSSID):SIGNAL:RATE Mbit/s
+CURRENT=$(nmcli -t -e no -f ACTIVE,SSID,BSSID,SIGNAL,RATE device wifi list \
+          | grep "^yes:" | head -n1)
+CUR_SSID=$(cut -d: -f2 <<<"$CURRENT")
+CUR_BSSID=$(grep -oE '([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}' <<<"$CURRENT")
+# SIGNAL is second-to-last field (0–100); RATE is last field ("270 Mbit/s")
+CUR_SIGNAL=$(awk -F: '{print $(NF-1)}' <<<"$CURRENT")
+CUR_RATE=$(awk -F: '{print $NF}' <<<"$CURRENT" | awk '{print $1}')
 [[ -z "$CUR_SSID" ]] && die "Unable to determine current SSID"
 [[ -z "$CUR_BSSID" ]] && die "Unable to determine current BSSID"
+[[ -z "$CUR_SIGNAL" ]] && warn "Could not parse signal for current AP"
 
-# RSSI from iw dev $IFACE link
-LINK_INFO=$(iw dev "$IFACE" link 2>/dev/null || true)
-CURRENT_RSSI=$(awk -F': ' '/signal:/ {print $2}' <<<"$LINK_INFO")
-[[ -z "$CURRENT_RSSI" ]] && warn "Could not parse RSSI for current AP"
+# 7.3 Scan for same‑SSID APs via nmcli (iw scan requires root; nmcli does not)
+# SIGNAL is a 0–100 quality score, not dBm
+NEIGHBORS=()
 
-# 7.3 Scan for same‑SSID APs (R7)
-SCAN_RAW=$(iw dev "$IFACE" scan 2>/dev/null || true)
-# Extract lines of interest; keep only entries matching current SSID
-IFS=$'\n' read -d '' -r -a AP_LINES <<<"$SCAN_RAW"
-
-declare -a NEIGHBORS
-while read -r line; do
-    if [[ $line =~ BSSID\ ([0-9A-Fa-f:]{17}) ]]; then
-        BSSID="${BASH_REMATCH[1]}"
-        read -r next
-        # next line should contain SSID and signal
-        if [[ $next =~ SSID\ (.*) ]]; then
-            SSID="${BASH_REMATCH[1]}"
-        fi
-        if [[ $next =~ signal:\ ([-0-9]+) ]]; then
-            RSSI="${BASH_REMATCH[1]}"
-        fi
-        # Find Tx‑rate line somewhere after
-        TX_RATE=$(awk -F': ' '/tx bitrate:/ {print $2}' <<<"$line $next")
-        # Keep only matching mesh SSID
-        if [[ "$SSID" == "$CUR_SSID" && "$BSSID" != "$CUR_BSSID" ]]; then
-            NEIGHBORS+=("$BSSID|$RSSI|$TX_RATE")
-        fi
-    fi
-done <<<"$SCAN_RAW"
+while IFS= read -r line; do
+    nb_bssid=$(grep -oE '([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}' <<<"$line")
+    [[ -z "$nb_bssid" || "$nb_bssid" == "$CUR_BSSID" ]] && continue
+    nb_ssid=$(cut -d: -f2 <<<"$line")
+    [[ "$nb_ssid" != "$CUR_SSID" ]] && continue
+    nb_signal=$(awk -F: '{print $(NF-1)}' <<<"$line")
+    nb_rate=$(awk -F: '{print $NF}' <<<"$line" | awk '{print $1}')
+    NEIGHBORS+=("$nb_bssid|$nb_signal|$nb_rate")
+done < <(nmcli -t -e no -f ACTIVE,SSID,BSSID,SIGNAL,RATE device wifi list | grep "^no:")
 
 # 7.4 Default gateway (R8)
 GATEWAY=$(ip route show default | awk '/default/ {print $3}')
@@ -156,18 +146,19 @@ GATEWAY=$(ip route show default | awk '/default/ {print $3}')
 
 # 7.5 Ping test (R8)
 PING_OUT=$(ping -c 5 -q "$GATEWAY" 2>/dev/null || true)
-LOSS_PCT=$(awk -F',' '/packet loss/ {gsub(/%/,"",$2); print $2}' <<<"$PING_OUT")
+LOSS_PCT=$(awk '/packet loss/{for(i=1;i<=NF;i++) if($i~/%/){gsub(/%/,"",$i);print $i;break}}' <<<"$PING_OUT")
 AVG_RTT=$(awk -F'/' '/rtt/ {print $5}' <<<"$PING_OUT")
 [[ -z "$LOSS_PCT" ]] && warn "Ping loss parsing failed"
 [[ -z "$AVG_RTT" ]] && warn "Ping RTT parsing failed"
 
 # 7.6 Optional role detection (R9)
+# ROLE always set so jq always receives --argjson role
+ROLE=null
 if $DETECT_ROLE; then
-    # Example heuristic: SSID suffix "_root" → root, otherwise repeater
     if [[ "$CUR_SSID" =~ _root$ ]]; then
-        ROLE="root"
+        ROLE='"root"'
     else
-        ROLE="repeater"
+        ROLE='"repeater"'
     fi
 fi
 
@@ -180,9 +171,7 @@ if ((${#NEIGHBORS[@]})); then
     neighbors_json=$(printf '%s\n' "${NEIGHBORS[@]}" |
         jq -R -s 'split("\n")[:-1] |
                 map(split("|"))
-                | map({bssid: .[0],
-                       rssi: (.[1]|tonumber),
-                       tx_rate_mbps: (.[2]|tonumber)})')
+                | map({bssid: .[0], signal_pct: (.[1]|tonumber), tx_rate_mbps: (.[2]|tonumber)})')
 fi
 
 JSON=$(jq -n \
@@ -190,13 +179,13 @@ JSON=$(jq -n \
     --arg ts "$TIMESTAMP" \
     --arg ssid "$CUR_SSID" \
     --arg bssid "$CUR_BSSID" \
-    --argjson rssi "${CURRENT_RSSI:-null}" \
+    --argjson signal "${CUR_SIGNAL:-null}" \
     --argjson rate "${CUR_RATE:-null}" \
     --argjson loss "${LOSS_PCT:-null}" \
     --argjson rtt "${AVG_RTT:-null}" \
     --argjson neighbors "$neighbors_json" \
     --arg gateway "$GATEWAY" \
-    $( $DETECT_ROLE && echo "--arg role \"$ROLE\"" || echo ) \
+    --argjson role "$ROLE" \
     '
     {
       label: $label,
@@ -204,11 +193,11 @@ JSON=$(jq -n \
       mesh_ssid: $ssid,
       current_ap: {
         bssid: $bssid,
-        rssi: ($rssi|tonumber? // null),
-        tx_rate_mbps: ($rate|tonumber? // null)
+        signal_pct: $signal,
+        tx_rate_mbps: $rate
       },
       available_mesh_aps: $neighbors,
-      mesh_role: ($role // null),
+      mesh_role: $role,
       connectivity: {
         gateway: $gateway,
         ping_loss_pct: ($loss|tonumber? // null),
@@ -220,16 +209,13 @@ echo "$JSON" >"$JSONFILE"
 
 # ---------- 9. Logging ----------
 log "INFO" "Label: $LABEL"
-log "INFO" "Connected to mesh SSID: $CUR_SSID (BSSID $CUR_BSSID) – RSSI $CURRENT_RSSI dBm"
-if ((${#NEIGHBORS[@]})); then
-    log "INFO" "Nearby mesh nodes (${#NEIGHBORS[@]}):"
-    for n in "${NEIGHBORS[@]}"; do
-        IFS='|' read -r nb rssi rate <<<"$n"
-        log "INFO" "    • $nb – RSSI $rssi dBm, Tx $rate"
-    done
-else
-    log "WARN" "No other mesh APs detected"
-fi
+log "INFO" "Connected to mesh SSID: $CUR_SSID"
+log "INFO" "Nearby mesh nodes ($(( 1 + ${#NEIGHBORS[@]} ))):"
+log "INFO" "    • $CUR_BSSID – signal ${CUR_SIGNAL}%, Tx ${CUR_RATE} Mbps [current]"
+for n in "${NEIGHBORS[@]}"; do
+    IFS='|' read -r nb sig rate <<<"$n"
+    log "INFO" "    • $nb – signal ${sig}%, Tx ${rate} Mbps"
+done
 log "INFO" "Ping to gateway $GATEWAY: $LOSS_PCT% loss, avg ${AVG_RTT} ms"
 log "INFO" "JSON written to $JSONFILE"
 

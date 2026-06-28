@@ -28,12 +28,14 @@ Generates a machine readable record:
   "mesh_ssid": "Fritz!Box_1234",
   "current_ap": {
     "bssid": "AA:BB:CC:DD:EE:FF",
-    "rssi": -61,
-    "tx_rate_mbps": 150.0
+    "signal_pct": 61,
+    "tx_rate_mbps": 270
   },
   "available_mesh_aps": [
-    {"bssid":"11:22:33:44:55:66","rssi":-58,"tx_rate_mbps":152.0},
-    {"bssid":"22:33:44:55:66:77","rssi":-73,"tx_rate_mbps":138.0}
+    { "bssid": "24:99:00:99:82:F0", "signal_pct": 84, "tx_rate_mbps": 270 },
+    { "bssid": "F0:B0:14:74:60:A7", "signal_pct": 57, "tx_rate_mbps": 405 },
+    { "bssid": "F0:B0:14:74:60:A8", "signal_pct": 54, "tx_rate_mbps": 405 },
+    { "bssid": "2C:91:AB:48:1C:F7", "signal_pct": 32, "tx_rate_mbps": 260 }
   ],
   "mesh_role": "repeater",
   "connectivity": {
